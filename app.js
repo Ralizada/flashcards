@@ -1,7 +1,7 @@
 // Recall — spaced-repetition flashcards (FSRS-5). Data lives on each device (IndexedDB);
 // optional sync through an encrypted file in a private GitHub repo, like Crypto Tracker.
 'use strict';
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 {
 /* ---------- basics ---------- */
 const $ = s => document.querySelector(s);
@@ -413,30 +413,40 @@ function onData(){
 }
 function go(name, extra = {}){ Object.assign(view, {name}, extra); render(); window.scrollTo(0, 0); }
 function render(){
-  document.querySelectorAll('#nav button').forEach(b => b.setAttribute('aria-current', b.dataset.v === view.name && !(view.name === 'edit' && view.edit?.id)));
+  document.body.dataset.view = view.name;
+  document.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-current', b.dataset.v === view.name && !(view.name === 'edit' && view.edit?.id)));
   if (!ready){ app.innerHTML = '<div class="loading"><h1>Loading your decks…</h1></div>'; return; }
   ({home:rHome, study:rStudy, browse:rBrowse, edit:rEdit, import:rImport, export:rExport, stats:rStats, settings:rSettings}[view.name] || rHome)();
 }
-const cn = (n, cls) => '<b class="' + cls + (n ? '' : ' z') + '">' + n + '</b>';
+const pill = (n, cls, label) => '<span class="pill ' + cls + (n ? '' : ' z') + '" title="' + n + ' ' + label + '"><b>' + n + '</b><small>' + label + '</small></span>';
+const pills = c => pill(c.r, 'due', 'due') + pill(c.l, 'learn', 'learning') + pill(c.n, 'new', 'new');
+const svg = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+const ICON = {back:svg('<path d="M15 18l-6-6 6-6"/>'), undo:svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'), edit:svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>')};
 
 function rHome(){
   const ds = sortedDecks(); const now = Date.now();
-  let tn = 0, tl = 0, tr = 0;
+  let tn = 0, tl = 0, tr = 0, tomorrow = 0;
+  const de = dayEnd(now), de2 = addDays(de, 1);
   const rows = ds.map(d => {
     const c = counts([d.id], now); tn += c.n; tl += c.l; tr += c.r;
-    return '<li class="deck"><button class="deckmain" data-act="study" data-id="' + d.id + '"><span class="dname">' + esc(d.name) + '</span><span class="cnt">' + cn(c.n, 'n-new') + cn(c.l, 'n-learn') + cn(c.r, 'n-due') + '</span></button><button class="side" data-act="browse" data-id="' + d.id + '">Cards</button></li>';
+    const m = cards.get(d.id) || new Map(); let learned = 0;
+    for (const x of m.values()){ if (x.state === 2) learned++; if (x.state === 2 && !x.susp && x.due >= de && x.due < de2) tomorrow++; }
+    const tot = m.size, any = c.n + c.l + c.r, pct = tot ? Math.round(learned / tot * 100) : 0;
+    return '<li class="deck"><button class="deckmain" data-act="browse" data-id="' + d.id + '" title="See the cards in this deck"><span class="dname">' + esc(d.name) + '</span><span class="dsub">' + tot + ' card' + (tot === 1 ? '' : 's') + (tot ? ', ' + pct + '% learned' : '') + '</span><span class="dbar"><i style="width:' + pct + '%"></i></span></button>' +
+      '<span class="pills">' + pills(c) + '</span><button class="dgo' + (any ? ' primary' : '') + '" data-act="study" data-id="' + d.id + '"' + (any ? '' : ' disabled') + '>' + (any ? 'Study' : 'Done') + '</button></li>';
   }).join('');
+  const total = tn + tl + tr;
+  const head = total ? total + ' card' + (total === 1 ? '' : 's') + ' to study today' : ds.length ? 'You’re all caught up' : 'Make your first deck';
+  const lead = total ? 'Reviews come first, then new cards. Rate each answer honestly and the schedule adapts to you.'
+    : ds.length ? (tomorrow ? tomorrow + ' review' + (tomorrow === 1 ? '' : 's') + ' coming up tomorrow. Add new cards or raise a deck’s daily limit to keep going.' : 'Nothing is due. Add some cards, or import a CSV.')
+    : 'Name a deck below, or import a CSV with a front and a back column.';
   app.innerHTML =
-    '<section class="today">' +
-      '<div class="big"><span class="num red">' + tr + '</span><span class="lbl">Reviews due</span></div>' +
-      '<div class="big"><span class="num grey">' + tl + '</span><span class="lbl">Learning</span></div>' +
-      '<div class="big"><span class="num">' + tn + '</span><span class="lbl">New today</span></div>' +
-      '<div class="go"><button class="primary" data-act="studyAll"' + (tn + tl + tr ? '' : ' disabled') + '>Study all decks</button></div>' +
-    '</section>' +
-    '<div class="sechead"><h2>Decks</h2><form id="newDeck"><input id="newDeckName" placeholder="New deck name" aria-label="New deck name" autocomplete="off"><button>Add deck</button></form></div>' +
-    (ds.length
-      ? '<div class="legend"><span>New</span><span>Learn</span><span>Due</span></div><ul class="decks">' + rows + '</ul>'
-      : '<div class="empty"><h2>No decks yet</h2><p class="muted">Create a deck above, or import cards from a CSV file with front and back columns. Already using Recall on another device? Turn on sync in Settings.</p><div class="eact"><button class="primary" data-act="import">Import a CSV</button><button data-act="settings">Set up sync</button></div></div>');
+    '<section class="hero"><div class="htext"><h1>' + head + '</h1><p class="lead">' + lead + '</p>' + (total ? '<div class="pills">' + pills({n:tn, l:tl, r:tr}) + '</div>' : '') +
+      '<div class="eact">' + (total ? '<button class="primary" data-act="studyAll">Start studying</button>' : ds.length ? '<button class="primary" data-act="add">Add a card</button>' : '<button class="primary" data-act="import">Import a CSV</button>') + '</div></div>' +
+      '<div class="stack" aria-hidden="true"><i></i><i></i><div class="icard"><b>' + total + '</b><span>' + (total ? 'due today' : 'left today') + '</span></div></div></section>' +
+    '<section class="sheet"><div class="shead"><h2>Decks</h2><div class="eact"><button data-act="import">Import CSV</button><button data-act="export"' + (ds.length ? '' : ' disabled') + '>Export</button></div></div>' +
+    (ds.length ? '<ul class="decks">' + rows + '</ul>' : '<p class="empty">No decks yet.</p>') +
+    '<form id="newDeck" class="newdeck"><input id="newDeckName" placeholder="New deck name" aria-label="New deck name" autocomplete="off"><button>Add deck</button></form></section>';
 }
 
 /* study */
@@ -458,12 +468,16 @@ function rStudy(){
   clearTimeout(waitT);
   if (!st.cur) pickInto(st);
   const c = counts(st.ids);
+  const left = c.n + c.l + c.r, pct = st.count + left ? st.count / (st.count + left) * 100 : 100;
   const name = st.ids.length === 1 ? decks.get(st.ids[0])?.name : 'All decks';
-  const bar = '<div class="sbar"><button class="ghost" data-act="home">← Decks</button><span class="dn"></span><span class="sp"></span><span class="cnt" id="scnt">' + cn(c.n,'n-new') + cn(c.l,'n-learn') + cn(c.r,'n-due') + '</span><span class="sp"></span><button class="ghost" data-act="undo"' + (st.undo.length ? '' : ' disabled') + '>Undo</button>' + (st.cur ? '<button class="ghost" data-act="editCur">Edit</button>' : '') + '</div>';
+  const bar = '<div class="sbar"><button class="ghost icon" data-act="home" aria-label="Back to decks">' + ICON.back + '</button>' +
+    '<div class="sprog"><div class="stitle"><span class="dn"></span><span class="pills" id="scnt">' + pills(c) + '</span></div><div class="pbar"><i id="spb" style="width:' + pct + '%"></i></div></div>' +
+    '<button class="ghost icon" data-act="undo" aria-label="Undo last rating" title="Undo (Z)"' + (st.undo.length ? '' : ' disabled') + '>' + ICON.undo + '</button>' +
+    (st.cur ? '<button class="ghost icon" data-act="editCur" aria-label="Edit this card" title="Edit (E)">' + ICON.edit + '</button>' : '') + '</div>';
   if (!st.cur){
     let msg = 'Nothing left to study right now.';
-    if (st.wait){ msg = 'Next learning card in ' + fmtDur(st.wait - Date.now()) + '.'; waitT = setTimeout(() => { if (view.name === 'study' && !view.study.cur) render(); }, Math.max(1000, st.wait - Date.now() + 500)); }
-    app.innerHTML = '<div class="study">' + bar + '<section class="done"><h1>' + (st.count ? 'Session done.' : 'All caught up.') + '</h1><p>' + (st.count ? st.count + ' review' + (st.count > 1 ? 's' : '') + ' this session. ' : '') + esc(msg) + '</p><div class="eact"><button class="primary" data-act="home">Back to decks</button><button data-act="moreNew">Learn 10 more new cards</button></div></section></div>';
+    if (st.wait){ msg = 'Your next learning card is back in ' + fmtDur(st.wait - Date.now()) + '.'; waitT = setTimeout(() => { if (view.name === 'study' && !view.study.cur) render(); }, Math.max(1000, st.wait - Date.now() + 500)); }
+    app.innerHTML = '<div class="study">' + bar + '<div class="stage"><section class="icard done"><h1>' + (st.count ? 'Session done' : 'All caught up') + '</h1><p class="muted">' + (st.count ? st.count + ' card' + (st.count > 1 ? 's' : '') + ' reviewed. ' : '') + esc(msg) + '</p><div class="eact"><button class="primary" data-act="home">Back to decks</button><button data-act="moreNew">Learn 10 more new cards</button></div></section></div></div>';
     app.querySelector('.dn').textContent = name || '';
     return;
   }
@@ -473,9 +487,10 @@ function rStudy(){
   if (st.shown && !st.opts){ st.opts = preview(card, now); st.at = now; }
   const names = {1:'Again', 2:'Hard', 3:'Good', 4:'Easy'};
   const ans = st.shown
-    ? '<div class="rates">' + [1,2,3,4].map(g => '<button class="rate r' + g + '" data-act="rate" data-g="' + g + '"><span class="ri">' + ivlLabel(st.opts[g], st.at) + '</span><span class="rn">' + names[g] + '</span></button>').join('') + '</div>'
+    ? '<div class="rates">' + [1,2,3,4].map(g => '<button class="rate r' + g + '" data-act="rate" data-g="' + g + '" title="' + names[g] + ' (' + g + ')"><span class="rn">' + names[g] + '</span><span class="ri">' + ivlLabel(st.opts[g], st.at) + '</span></button>').join('') + '</div>'
     : '<button class="primary show" data-act="show">Show answer <kbd>Space</kbd></button>';
-  app.innerHTML = '<div class="study">' + bar + '<article class="flash"><div class="face front card-html"></div>' + (st.shown ? '<hr class="divider"><div class="face back card-html"></div>' : '') + '</article><div class="answer">' + ans + '</div></div>';
+  app.innerHTML = '<div class="study">' + bar + '<div class="stage"><article class="icard"' + (st.shown ? '' : ' data-act="show" role="button" tabindex="0" aria-label="Show answer"') + '><div class="face front card-html"></div>' +
+    (st.shown ? '<div class="ans"><div class="face back card-html"></div></div>' : '<p class="tap">Tap the card to see the answer</p>') + '</article></div><div class="answer">' + ans + '</div></div>';
   app.querySelector('.dn').textContent = (st.ids.length > 1 ? decks.get(st.cur.deckId)?.name : name) || '';
   const f = app.querySelector('.front'); f.innerHTML = clean(card.front); hydrate(f); if (cardText(card)[0].length > 160) f.classList.add('long');
   if (st.shown){ const b = app.querySelector('.back'); b.innerHTML = clean(card.back); hydrate(b); if (cardText(card)[1].length > 160) b.classList.add('long'); }
@@ -485,7 +500,7 @@ function studyOnData(){
   if (st.cur){
     const c = getCard(st.cur.deckId, st.cur.id);
     if (!c || (c.u || 0) !== st.cur.u){ st.cur = null; return render(); }   // reviewed or edited on another device
-    const el = $('#scnt'); if (el){ const k = counts(st.ids); el.innerHTML = cn(k.n,'n-new') + cn(k.l,'n-learn') + cn(k.r,'n-due'); }
+    const el = $('#scnt'); if (el){ const k = counts(st.ids); el.innerHTML = pills(k); const left = k.n + k.l + k.r; $('#spb').style.width = (st.count + left ? st.count / (st.count + left) * 100 : 100) + '%'; }
   } else render();
 }
 function rate(g){
@@ -540,10 +555,10 @@ function rEdit(){
     '<h1>' + (e.id ? 'Edit card' : 'Add card') + '</h1>' +
     '<div class="grid2"><label>Deck<select id="edDeck">' + opts + '</select></label><label>Tags<input id="edTags" placeholder="Space separated" autocomplete="off"></label></div>' +
     '<div class="tb" id="tb">' + tb + '</div>' +
-    '<span class="flabel">Front</span><div class="rte card-html" id="edFront" contenteditable="true" data-ph="Question, word or prompt"></div>' +
-    '<span class="flabel">Back</span><div class="rte card-html" id="edBack" contenteditable="true" data-ph="Answer — paste or drop images here too"></div>' +
+    '<div class="faces"><div><span class="flabel">Front</span><div class="rte icard card-html" id="edFront" contenteditable="true" data-ph="Question, word or prompt"></div></div>' +
+    '<div><span class="flabel">Back</span><div class="rte icard card-html" id="edBack" contenteditable="true" data-ph="Answer. You can paste or drop pictures here."></div></div></div>' +
     '<input type="file" id="imgIn" accept="image/*" hidden>' +
-    '<div class="eact"><button class="primary" data-act="saveCard">Save <kbd>Ctrl ↵</kbd></button>' + (e.id ? '' : '<button data-act="saveAdd">Save and add another</button>') + '<button class="ghost" data-act="cancelEdit">Cancel</button><span class="sp"></span>' +
+    '<div class="eact"><button class="primary" data-act="saveCard">Save card <kbd>Ctrl ↵</kbd></button>' + (e.id ? '' : '<button data-act="saveAdd">Save and add another</button>') + '<button class="ghost" data-act="cancelEdit">Cancel</button><span class="sp"></span>' +
     (e.id ? '<button data-act="suspCard">' + (card.susp ? 'Unsuspend' : 'Suspend') + '</button><button data-act="resetCard">Reset progress</button><button class="danger" data-act="delCard">Delete</button>' : '') + '</div>' +
     (e.id ? '<div class="meta"><span>' + stName[card.state || 0] + (card.susp ? ' · suspended' : '') + '</span><span>Due ' + (card.state ? fmtDate(card.due) : 'when introduced') + '</span><span>Stability ' + (card.s ? card.s.toFixed(1) + ' d' : '–') + '</span><span>Difficulty ' + (card.d ? card.d.toFixed(1) + '/10' : '–') + '</span><span>Reviews ' + (card.reps || 0) + '</span><span>Lapses ' + (card.lapses || 0) + '</span><span>Last ' + fmtDate(card.last) + '</span></div>' : '') +
     '</section>';
@@ -783,8 +798,8 @@ function rStats(){
     '<div class="kpis"><div><b>' + today + '</b><span>Reviews today</span></div><div><b>' + streak + '</b><span>Day streak</span></div><div><b>' + pct(pass, tries) + '</b><span>True retention, 30 days (target ' + Math.round(settings.retention * 100) + '%)</span></div><div><b>' + total + '</b><span>Cards in ' + decks.size + ' decks</span></div></div>' +
     '<div class="chart"><h2>Reviews, last 30 days</h2><div class="bars">' + vals.map((v, i) => '<i title="' + days[i] + ': ' + v + '" style="height:' + (v / mx * 100) + '%"' + (i === 29 ? ' class="hi"' : '') + '></i>').join('') + '</div><div class="axis"><span>' + days[0] + '</span><span>max ' + mx + '/day</span><span>Today</span></div></div>' +
     '<div class="chart"><h2>Reviews due, next 14 days</h2><div class="bars">' + fc.map((v, i) => '<i title="' + v + ' due" style="height:' + (v / fmx * 100) + '%"' + (i === 0 ? ' class="hi"' : '') + '></i>').join('') + '</div><div class="axis"><span>Today (incl. overdue): ' + fc[0] + '</span><span>max ' + fmx + '/day</span></div></div>' +
-    '<div class="chart"><h2>Cards by state</h2>' + (total ? '<div class="states">' + seg(nw, 'var(--line)') + seg(lrn, 'var(--grey)') + seg(rev - mature, 'var(--ink)') + seg(mature, 'var(--red)') + seg(susp, 'var(--soft)') + '</div>' : '<p class="muted">No cards yet.</p>') +
-    '<div class="slegend"><span style="--c:var(--line)">New ' + nw + '</span><span style="--c:var(--grey)">Learning ' + lrn + '</span><span style="--c:var(--ink)">Young ' + (rev - mature) + '</span><span style="--c:var(--red)">Mature (21 d+) ' + mature + '</span><span style="--c:var(--soft)">Suspended ' + susp + '</span></div></div></section>';
+    '<div class="chart"><h2>Cards by state</h2>' + (total ? '<div class="states">' + seg(nw, 'var(--line)') + seg(lrn, 'var(--amber)') + seg(rev - mature, 'var(--blue)') + seg(mature, 'var(--green)') + seg(susp, 'var(--ink2)') + '</div>' : '<p class="muted">No cards yet.</p>') +
+    '<div class="slegend"><span style="--c:var(--line)">New ' + nw + '</span><span style="--c:var(--amber)">Learning ' + lrn + '</span><span style="--c:var(--blue)">Young ' + (rev - mature) + '</span><span style="--c:var(--green)">Mature (21 d+) ' + mature + '</span><span style="--c:var(--ink2)">Suspended ' + susp + '</span></div></div></section>';
 }
 
 /* settings */
