@@ -1,7 +1,7 @@
 // Recall — spaced-repetition flashcards (FSRS-5). Data lives on each device (IndexedDB);
 // optional sync through an encrypted file in a private GitHub repo, like Crypto Tracker.
 'use strict';
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.1.1';
 {
 /* ---------- basics ---------- */
 const $ = s => document.querySelector(s);
@@ -1021,6 +1021,11 @@ async function init(){
     else { persistNow(); if (cloudReady() && syncT) cloudSync(true).catch(() => {}); }
   });
   window.addEventListener('pagehide', () => persistNow());
+  // A desktop window that stays on screen never becomes "hidden", so also pull when it regains focus and every 2 minutes.
+  let lastPull = Date.now();
+  const pull = () => { if (cloudReady() && !SYNC.busy && Date.now() - lastPull > 15000){ lastPull = Date.now(); cloudSync(true).catch(() => {}); } };
+  window.addEventListener('focus', pull);
+  setInterval(() => { if (document.visibilityState === 'visible'){ lastPull = 0; pull(); } }, 120000);
 }
 document.addEventListener('DOMContentLoaded', init);
 }

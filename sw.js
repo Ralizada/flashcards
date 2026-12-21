@@ -1,6 +1,6 @@
 // Service worker: keeps the app working offline. GitHub API (sync) requests always go to the network.
-const CACHE = 'recall-v1.1.0';
-const SHELL = ['./', 'index.html', 'styles.css?v=1.1.0', 'app.js?v=1.1.0', 'manifest.webmanifest',
+const CACHE = 'recall-v1.1.1';
+const SHELL = ['./', 'index.html', 'styles.css?v=1.1.1', 'app.js?v=1.1.1', 'manifest.webmanifest',
   'vendor/purify.min.js', 'vendor/papaparse.min.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
