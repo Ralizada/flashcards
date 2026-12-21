@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Recall</title>
+<meta name="description" content="Spaced-repetition flashcards with FSRS scheduling, rich cards with images, CSV import/export and encrypted sync between devices.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e0e0e" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Recall">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css?v=1.0.0">
+</head>
+<body>
+<header class="top"><div class="in">
+  <button class="brand" data-act="home" aria-label="Decks">Recall<b>.</b></button>
+  <nav class="scroll" id="nav" aria-label="Main">
+    <button data-act="home" data-v="home">Decks</button>
+    <button data-act="add" data-v="edit">Add card</button>
+    <button data-act="browseAll" data-v="browse">Browse</button>
+    <button data-act="import" data-v="import">Import</button>
+    <button data-act="export" data-v="export">Export</button>
+    <button data-act="stats" data-v="stats">Stats</button>
+    <button data-act="settings" data-v="settings">Settings</button>
+  </nav>
+  <button class="sync ghost" id="sync" data-act="syncNow" data-s="local" title="Sync now"><i></i><span>On this device</span></button>
+</div></header>
+<main id="app"><div class="loading"><h1>Loading your decks…</h1></div></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="vendor/purify.min.js"></script>
+<script src="vendor/papaparse.min.js"></script>
+<script src="app.js?v=1.0.0"></script>
+</body>
+</html>
