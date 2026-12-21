@@ -1,7 +1,7 @@
 // Recall — spaced-repetition flashcards (FSRS-5). Data lives on each device (IndexedDB);
 // optional sync through an encrypted file in a private GitHub repo, like Crypto Tracker.
 'use strict';
-const APP_VERSION = '1.1.1';
+const APP_VERSION = '1.1.2';
 {
 /* ---------- basics ---------- */
 const $ = s => document.querySelector(s);
@@ -367,13 +367,14 @@ async function cloudSync(quiet = false){
         const env = JSON.parse(new TextDecoder().decode(remote.bytes));
         const rdb = JSON.parse(new TextDecoder().decode(await decBytes(env)));   // throws on wrong passphrase → never overwrite
         salt = env.salt; sha = remote.sha;
+        SYNC.remote = {at:env.at, decks:Object.keys(rdb.decks || {}).length, cards:Object.keys(rdb.cards || {}).length};
         const m = mergeDB(DB, rdb); DB = m.db; push = m.push; rebuild(); await persistNow(); onData();
       }
       salt = salt || SYNC.salt || b64e(crypto.getRandomValues(new Uint8Array(16))); SYNC.salt = salt;
       await uploadImages(salt);
       if (!push) break;
       const env = {app:'recall', v:1, kdf:'PBKDF2-SHA256-310000', salt, ...(await encBytes(new TextEncoder().encode(JSON.stringify(DB)), salt)), at:new Date().toISOString()};
-      try { await ghPut(SYNC_FILE, JSON.stringify(env), sha); break; }
+      try { await ghPut(SYNC_FILE, JSON.stringify(env), sha); SYNC.remote = {at:env.at, decks:Object.keys(DB.decks).length, cards:Object.keys(DB.cards).length}; break; }
       catch (e){ if (!e.conflict || attempt === 3) throw e; await sleep(800); }   // changed elsewhere meanwhile: pull again
     }
     SYNC.at = Date.now();
@@ -811,6 +812,7 @@ function rSettings(){
     (on
       ? '<p>Connected to <b id="cRepoTxt"></b>. Syncs when the app opens, when you come back to it, and a few seconds after each change.</p>' +
         (SYNC.err ? '<p class="c-red" style="color:var(--red)" id="cErr"></p>' : '<p class="muted">' + (SYNC.at ? 'Last synced ' + new Date(SYNC.at).toLocaleString() : 'Not synced yet') + '</p>') +
+        (SYNC.remote ? '<p class="muted">Copy on GitHub: ' + SYNC.remote.decks + ' deck' + (SYNC.remote.decks === 1 ? '' : 's') + ', ' + SYNC.remote.cards + ' cards, last saved ' + new Date(SYNC.remote.at).toLocaleString() + ' by one of your devices.</p>' : '') +
         '<div class="eact">' + (sessionPass ? '<button class="primary" data-act="syncNow">Sync now</button>' : '<button class="primary" data-act="enterPass">Enter passphrase</button>') + '<button class="ghost" data-act="cloudOff">Disconnect this device</button></div>'
       : '<p class="muted">Keeps your phone and PC in sync through an <b>encrypted</b> file in a private GitHub repo. Cards, progress, settings and pictures are encrypted on this device with your passphrase before upload, so GitHub can’t read them. Setup steps are in the README.</p>' +
         '<label>Private data repo<input id="cRepo" placeholder="Ralizada/flashcards-data" autocapitalize="off" autocorrect="off" spellcheck="false"></label>' +
