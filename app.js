@@ -1,7 +1,7 @@
 // Recall — spaced-repetition flashcards (FSRS-5). Data lives on each device (IndexedDB);
 // optional sync through an encrypted file in a private GitHub repo, like Crypto Tracker.
 'use strict';
-const APP_VERSION = '1.1.2';
+const APP_VERSION = '1.2.0';
 {
 /* ---------- basics ---------- */
 const $ = s => document.querySelector(s);
@@ -190,9 +190,20 @@ function createDeck(name){
   name = String(name || '').trim(); if (!name) return null;
   const id = newId(); saveDeck(id, {name, newPerDay:settings.newPerDay, created:Date.now()}); return id;
 }
+// Saves a new order. Only the moved deck is rewritten when possible, so edits made on another device aren't overwritten.
+function reorderDecks(movedId, ids){
+  ids = ids.filter(id => decks.has(id)); const i = ids.indexOf(movedId); if (i < 0) return;
+  const p = j => decks.get(ids[j])?.pos;
+  const known = ids.every(id => id === movedId || Number.isFinite(decks.get(id).pos));
+  const pos = i === 0 ? p(1) - 1 : i === ids.length - 1 ? p(i - 1) + 1 : (p(i - 1) + p(i + 1)) / 2;
+  if (known && Number.isFinite(pos) && (i === 0 || pos > p(i - 1)) && (i === ids.length - 1 || pos < p(i + 1))) saveDeck(movedId, {...decks.get(movedId), pos});
+  else ids.forEach((id, k) => { if (decks.get(id).pos !== k) saveDeck(id, {...decks.get(id), pos:k}); });
+}
 const getCard = (d, id) => cards.get(d)?.get(id);
 const deckByName = name => [...decks.values()].find(d => d.name.toLowerCase() === name.trim().toLowerCase());
-const sortedDecks = () => [...decks.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric:true, sensitivity:'base'}));
+// Your own order first (pos, set by dragging); decks never dragged come after, by name.
+const deckPos = d => Number.isFinite(d.pos) ? d.pos : 1e12;
+const sortedDecks = () => [...decks.values()].sort((a, b) => deckPos(a) - deckPos(b) || a.name.localeCompare(b.name, undefined, {numeric:true, sensitivity:'base'}));
 
 /* ---------- images (kept on the device, synced encrypted) ---------- */
 const imgUrls = new Map(), imgLoading = new Map();
@@ -407,6 +418,7 @@ function onData(){
   rafT = requestAnimationFrame(() => {
     rafT = 0; setSync();
     const v = view.name;
+    if (drag) return;   // redrawn when the deck is dropped
     if (v === 'home' || v === 'stats') render();
     else if (v === 'browse') renderBrowseList();
     else if (v === 'study') studyOnData();
@@ -422,23 +434,26 @@ function render(){
 const pill = (n, cls, label) => '<span class="pill ' + cls + (n ? '' : ' z') + '" title="' + n + ' ' + label + '"><b>' + n + '</b><small>' + label + '</small></span>';
 const pills = c => pill(c.r, 'due', 'due') + pill(c.l, 'learn', 'learning') + pill(c.n, 'new', 'new');
 const svg = d => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
-const ICON = {back:svg('<path d="M15 18l-6-6 6-6"/>'), undo:svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'), edit:svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>')};
+const ICON = {grip:svg('<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="2.8"/>'), back:svg('<path d="M15 18l-6-6 6-6"/>'), undo:svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'), edit:svg('<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/>')};
 
 function rHome(){
   const ds = sortedDecks(); const now = Date.now();
+  const on = ds.filter(d => !d.off);
   let tn = 0, tl = 0, tr = 0, tomorrow = 0;
   const de = dayEnd(now), de2 = addDays(de, 1);
   const rows = ds.map(d => {
-    const c = counts([d.id], now); tn += c.n; tl += c.l; tr += c.r;
+    const c = d.off ? {n:0, l:0, r:0} : counts([d.id], now); tn += c.n; tl += c.l; tr += c.r;
     const m = cards.get(d.id) || new Map(); let learned = 0;
-    for (const x of m.values()){ if (x.state === 2) learned++; if (x.state === 2 && !x.susp && x.due >= de && x.due < de2) tomorrow++; }
+    for (const x of m.values()){ if (x.state === 2) learned++; if (!d.off && x.state === 2 && !x.susp && x.due >= de && x.due < de2) tomorrow++; }
     const tot = m.size, any = c.n + c.l + c.r, pct = tot ? Math.round(learned / tot * 100) : 0;
-    return '<li class="deck"><button class="deckmain" data-act="browse" data-id="' + d.id + '" title="See the cards in this deck"><span class="dname">' + esc(d.name) + '</span><span class="dsub">' + tot + ' card' + (tot === 1 ? '' : 's') + (tot ? ', ' + pct + '% learned' : '') + '</span><span class="dbar"><i style="width:' + pct + '%"></i></span></button>' +
-      '<span class="pills">' + pills(c) + '</span><button class="dgo' + (any ? ' primary' : '') + '" data-act="study" data-id="' + d.id + '"' + (any ? '' : ' disabled') + '>' + (any ? 'Study' : 'Done') + '</button></li>';
+    return '<li class="deck' + (d.off ? ' off' : '') + '" data-id="' + d.id + '"><button class="dgrip" aria-label="Move ' + esc(d.name) + ', use the arrow keys or drag" title="Drag to reorder"' + (ds.length > 1 ? '' : ' disabled') + '>' + ICON.grip + '</button><button class="deckmain" data-act="browse" data-id="' + d.id + '" title="See the cards in this deck"><span class="dname">' + esc(d.name) + '</span><span class="dsub">' + tot + ' card' + (tot === 1 ? '' : 's') + (tot ? ', ' + pct + '% learned' : '') + '</span><span class="dbar"><i style="width:' + pct + '%"></i></span></button>' +
+      (d.off ? '<span class="offnote">Not studying</span>' : '<span class="pills">' + pills(c) + '</span><button class="dgo' + (any ? ' primary' : '') + '" data-act="study" data-id="' + d.id + '"' + (any ? '' : ' disabled') + '>' + (any ? 'Study' : 'Done') + '</button>') +
+      '<button class="switch" role="switch" aria-checked="' + !d.off + '" aria-label="Study ' + esc(d.name) + '" title="' + (d.off ? 'Turn studying on' : 'Turn studying off') + '" data-act="toggleDeck" data-id="' + d.id + '"><i></i></button></li>';
   }).join('');
   const total = tn + tl + tr;
-  const head = total ? total + ' card' + (total === 1 ? '' : 's') + ' to study today' : ds.length ? 'You’re all caught up' : 'Make your first deck';
+  const head = total ? total + ' card' + (total === 1 ? '' : 's') + ' to study today' : ds.length ? (on.length ? 'You’re all caught up' : 'All your decks are off') : 'Make your first deck';
   const lead = total ? 'Reviews come first, then new cards. Rate each answer honestly and the schedule adapts to you.'
+    : ds.length && !on.length ? 'Switch a deck on below to start studying it again.'
     : ds.length ? (tomorrow ? tomorrow + ' review' + (tomorrow === 1 ? '' : 's') + ' coming up tomorrow. Add new cards or raise a deck’s daily limit to keep going.' : 'Nothing is due. Add some cards, or import a CSV.')
     : 'Name a deck below, or import a CSV with a front and a back column.';
   app.innerHTML =
@@ -449,6 +464,48 @@ function rHome(){
     (ds.length ? '<ul class="decks">' + rows + '</ul>' : '<p class="empty">No decks yet.</p>') +
     '<form id="newDeck" class="newdeck"><input id="newDeckName" placeholder="New deck name" aria-label="New deck name" autocomplete="off"><button>Add deck</button></form></section>';
 }
+
+/* reorder decks: drag the grip (mouse or finger), or arrow keys on it */
+let drag = null;
+function dragFrame(){
+  if (!drag) return;
+  const {li, ul} = drag;
+  if (drag.y < 100) scrollBy(0, -9); else if (drag.y > innerHeight - 130) scrollBy(0, 9);
+  const top = clamp(drag.y - drag.grab - ul.getBoundingClientRect().top, 0, ul.offsetHeight - li.offsetHeight);
+  // Neighbours move around the dragged row (moving the row itself would drop the pointer capture).
+  const slide = (el, dy) => { if (!matchMedia('(prefers-reduced-motion:reduce)').matches) el.animate?.([{transform:'translateY(' + dy + 'px)'}, {transform:'none'}], {duration:160, easing:'ease-out'}); };
+  for (let p; (p = li.previousElementSibling) && top < p.offsetTop + p.offsetHeight / 2;){ li.after(p); slide(p, -li.offsetHeight); }
+  for (let n; (n = li.nextElementSibling) && top + li.offsetHeight > n.offsetTop + n.offsetHeight / 2;){ li.before(n); slide(n, li.offsetHeight); }
+  li.style.transform = 'translateY(' + (top - li.offsetTop) + 'px)';
+  drag.raf = requestAnimationFrame(dragFrame);
+}
+function endDrag(save){
+  if (!drag) return;
+  const {li, ul, before} = drag; cancelAnimationFrame(drag.raf); drag = null;
+  const ids = [...ul.children].map(x => x.dataset.id);
+  if (save && ids.join() !== before) reorderDecks(li.dataset.id, ids);
+  if (view.name === 'home') render();
+}
+app.addEventListener('pointerdown', e => {
+  const g = e.target.closest('.dgrip'); if (!g || g.disabled || e.button || drag) return;
+  const li = g.closest('.deck'), ul = li.parentElement;
+  try { g.setPointerCapture(e.pointerId); } catch {}
+  drag = {li, ul, pid:e.pointerId, y:e.clientY, grab:e.clientY - li.getBoundingClientRect().top, before:[...ul.children].map(x => x.dataset.id).join()};
+  li.classList.add('dragging'); dragFrame();
+});
+document.addEventListener('pointermove', e => { if (drag && e.pointerId === drag.pid) drag.y = e.clientY; });
+document.addEventListener('pointerup', e => { if (drag && e.pointerId === drag.pid){ cancelAnimationFrame(drag.raf); drag.y = e.clientY; dragFrame(); endDrag(true); } });
+document.addEventListener('pointercancel', e => { if (drag && e.pointerId === drag.pid) endDrag(false); });
+app.addEventListener('keydown', e => {
+  const g = e.target.closest?.('.dgrip'); if (!g) return;
+  if (e.key === 'Escape') return endDrag(false);
+  if (drag || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const id = g.closest('.deck').dataset.id, ids = sortedDecks().map(d => d.id), i = ids.indexOf(id), j = i + (e.key === 'ArrowUp' ? -1 : 1);
+  if (j < 0 || j >= ids.length) return;
+  ids.splice(i, 1); ids.splice(j, 0, id); reorderDecks(id, ids); render();
+  app.querySelector('.deck[data-id="' + id + '"] .dgrip')?.focus();
+});
 
 /* study */
 let waitT = 0;
@@ -490,8 +547,8 @@ function rStudy(){
   const ans = st.shown
     ? '<div class="rates">' + [1,2,3,4].map(g => '<button class="rate r' + g + '" data-act="rate" data-g="' + g + '" title="' + names[g] + ' (' + g + ')"><span class="rn">' + names[g] + '</span><span class="ri">' + ivlLabel(st.opts[g], st.at) + '</span></button>').join('') + '</div>'
     : '<button class="primary show" data-act="show">Show answer <kbd>Space</kbd></button>';
-  app.innerHTML = '<div class="study">' + bar + '<div class="stage"><article class="icard"' + (st.shown ? '' : ' data-act="show" role="button" tabindex="0" aria-label="Show answer"') + '><div class="face front card-html"></div>' +
-    (st.shown ? '<div class="ans"><div class="face back card-html"></div></div>' : '<p class="tap">Tap the card to see the answer</p>') + '</article></div><div class="answer">' + ans + '</div></div>';
+  app.innerHTML = '<div class="study">' + bar + '<div class="stage"><article class="icard"' + (st.shown ? ' data-act="hide"' : ' data-act="show" role="button" tabindex="0" aria-label="Show answer"') + '><div class="face front card-html"></div>' +
+    (st.shown ? '<div class="ans"><div class="face back card-html"></div></div><p class="tap">Tap the card again to hide the answer</p>' : '<p class="tap">Tap the card to see the answer</p>') + '</article></div><div class="answer">' + ans + '</div></div>';
   app.querySelector('.dn').textContent = (st.ids.length > 1 ? decks.get(st.cur.deckId)?.name : name) || '';
   const f = app.querySelector('.front'); f.innerHTML = clean(card.front); hydrate(f); if (cardText(card)[0].length > 160) f.classList.add('long');
   if (st.shown){ const b = app.querySelector('.back'); b.innerHTML = clean(card.back); hydrate(b); if (cardText(card)[1].length > 160) b.classList.add('long'); }
@@ -616,7 +673,7 @@ function rBrowse(){
   if (br.deck !== 'all' && !decks.has(br.deck)) br.deck = 'all';
   const deck = br.deck === 'all' ? null : decks.get(br.deck);
   const opts = '<option value="all">All decks</option>' + sortedDecks().map(k => '<option value="' + k.id + '"' + (k.id === br.deck ? ' selected' : '') + '>' + esc(k.name) + '</option>').join('');
-  const any = deck && Object.values(counts([deck.id])).some(Boolean);
+  const any = deck && !deck.off && Object.values(counts([deck.id])).some(Boolean);
   app.innerHTML = '<section class="panel" style="max-width:none">' +
     '<div class="tools"><label>Deck<select id="brDeck">' + opts + '</select></label><label>Search<input id="brQ" type="search" placeholder="Search front, back or tags" autocomplete="off"></label><button class="primary" data-act="add">Add card</button></div>' +
     (deck ? '<div class="tools"><label>Deck name<input id="dkName"></label><label style="max-width:170px">New cards per day<input id="dkNew" type="number" min="0" max="9999" inputmode="numeric"></label><button data-act="saveDeck">Save deck</button>' + (any ? '<button data-act="studyDeck">Study</button>' : '') + '<button data-act="exportDeck">Export</button><button class="danger" data-act="delDeck">Delete deck</button></div>' : '') +
@@ -782,9 +839,9 @@ function rStats(){
   let total = 0, nw = 0, lrn = 0, rev = 0, mature = 0, susp = 0, today = 0, pass = 0, tries = 0;
   const per = new Map(), fc = Array(14).fill(0);
   const since30 = addDays(ds, -29);
-  for (const m of cards.values()) for (const c of m.values()){
+  for (const [did, m] of cards) for (const c of m.values()){
     total++;
-    if (c.susp) susp++; else if (!c.state) nw++; else if (c.state === 2){ rev++; if (c.ivl >= 21) mature++; const i = Math.max(0, Math.round((dayStart(c.due) - ds) / DAY)); if (i < 14) fc[i]++; } else lrn++;
+    if (c.susp) susp++; else if (!c.state) nw++; else if (c.state === 2){ rev++; if (c.ivl >= 21) mature++; const i = Math.max(0, Math.round((dayStart(c.due) - ds) / DAY)); if (i < 14 && !decks.get(did)?.off) fc[i]++; } else lrn++;
     for (const l of c.log || []){
       if (l.t >= ds) today++;
       if (l.t >= since30){ const k = key(l.t); per.set(k, (per.get(k) || 0) + 1); if (l.st === 2){ tries++; if (l.g > 1) pass++; } }
@@ -886,7 +943,7 @@ async function askPass(){
 const acts = {
   home: () => go('home'),
   study: b => startStudy([b.dataset.id]),
-  studyAll: () => startStudy([...decks.keys()]),
+  studyAll: () => startStudy(sortedDecks().filter(d => !d.off).map(d => d.id)),
   studyDeck: () => startStudy([view.br.deck]),
   browse: b => { view.br = {deck:b.dataset.id, q:'', limit:100}; go('browse'); },
   browseAll: () => { view.br = view.br || {deck:'all', q:'', limit:100}; go('browse'); },
@@ -896,7 +953,16 @@ const acts = {
   exportDeck: () => { view.exp = {deck:view.br.deck, prog:true}; go('export'); },
   stats: () => go('stats'),
   settings: () => go('settings'),
-  show: () => { view.study.shown = true; render(); },
+  show: (b, e) => { if (e?.target.closest('a')) return; view.study.shown = true; render(); },
+  hide: (b, e) => {
+    if (e && (e.target.closest('a') || (!getSelection().isCollapsed && b.contains(getSelection().anchorNode)))) return;   // following a link or selecting text
+    view.study.shown = false; view.study.opts = null; render();
+  },
+  toggleDeck: b => {
+    const d = decks.get(b.dataset.id); if (!d) return;
+    saveDeck(d.id, {...d, off:!d.off}); render();
+    app.querySelector('.deck[data-id="' + d.id + '"] .switch')?.focus({preventScroll:true});
+  },
   rate: b => rate(+b.dataset.g),
   undo: () => undo(),
   editCur: () => { const c = view.study.cur; if (c) openEditor(c.deckId, c.id, {name:'study'}); },
@@ -996,8 +1062,10 @@ document.addEventListener('keydown', e => {
   if (view.name === 'edit' && (e.metaKey || e.ctrlKey) && e.key === 'Enter'){ e.preventDefault(); saveEditor(false); return; }
   if (view.name !== 'study' || typing || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('.modal')) return;
   const st = view.study; if (!st) return;
-  if (e.key === ' ' || e.key === 'Enter'){ if (!st.cur) return; e.preventDefault(); if (!st.shown){ st.shown = true; render(); } else rate(3); }
+  if (e.key === ' ' || e.key === 'Enter'){ if (!st.cur || e.target.closest?.('button')) return;   // a focused button does its own thing
+    e.preventDefault(); if (!st.shown){ st.shown = true; render(); } else rate(3); }
   else if (/^[1-4]$/.test(e.key) && st.shown) rate(+e.key);
+  else if (e.key === 'h' && st.shown) acts.hide();
   else if (e.key === 'z' || e.key === 'u') undo();
   else if (e.key === 'e' && st.cur) acts.editCur();
   else if (e.key === 'Escape') go('home');

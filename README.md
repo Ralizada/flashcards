@@ -6,7 +6,8 @@ Spaced-repetition flashcards that run in your browser and install on your iPhone
 
 ## Features
 - **Scientific scheduling:** FSRS-5 (Free Spaced Repetition Scheduler, also used by Anki). Each card has a memory stability and difficulty; it comes back when your chance of recalling it drops to your target retention (90% by default).
-- **Study:** Again / Hard / Good / Easy, with the next interval shown on each button. Undo, daily new-card limit per deck, "learn 10 more". On a computer: Space shows the answer, 1–4 rate, Z undoes, E edits.
+- **Study:** Again / Hard / Good / Easy, with the next interval shown on each button. Undo, daily new-card limit per deck, "learn 10 more". On a computer: Space shows the answer, H hides it again, 1–4 rate, Z undoes, E edits.
+- **Decks:** drag the dots on the left of a deck to reorder (or focus them and use the arrow keys). The switch turns studying on or off for that deck; its cards and progress are kept. Order and switches sync.
 - **Rich cards:** bold, italic, underline, strikethrough, large text, highlight, red/blue/green text, lists, code, and pictures (Image button, paste, or drag and drop). Photos are shrunk and converted to JPEG.
 - **CSV import/export:** front, back, tags and deck columns; comma, semicolon or tab. Exports can include review progress, and re-importing restores it.
 - **Browse, stats, settings:** search, suspend, reset, delete; 30-day review chart, 14-day forecast, streak, true retention.
